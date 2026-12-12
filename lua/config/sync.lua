@@ -17,8 +17,7 @@ local M = {}
 
 -- Fetch at most this often on startup; in between, compare against the
 -- remote-tracking branch from the last fetch (no network, no delay).
--- 0 = fetch on every launch. Throttle is off for now while testing; restore to 5 * 60.
-local FETCH_INTERVAL = 0           -- seconds
+local FETCH_INTERVAL = 5 * 60      -- seconds
 local STARTUP_FETCH_TIMEOUT = 3000 -- ms
 local MANUAL_FETCH_TIMEOUT = 15000 -- ms
 local MAX_COMMITS_SHOWN = 10
