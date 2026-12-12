@@ -96,6 +96,16 @@ local function git(args, timeout, raw)
   return res.code == 0, raw and out or vim.trim(out), vim.trim(res.stderr or ""), res.code
 end
 
+-- Runs git in the background; on_done(ok, stderr) runs on the main loop.
+local function git_async(args, timeout, on_done)
+  local cmd = { "git", "-C", repo }
+  vim.list_extend(cmd, args)
+  local ok, err = pcall(vim.system, cmd, { text = true, env = env(), timeout = timeout }, function(res)
+    vim.schedule(function() on_done(res.code == 0, vim.trim(res.stderr or "")) end)
+  end)
+  if not ok then on_done(false, tostring(err)) end
+end
+
 local function lines(s)
   return s == "" and {} or vim.split(s, "\n", { plain = true })
 end
@@ -130,7 +140,8 @@ end
 --   * the current branch's upstream (@{u}, normally origin/<branch>)
 --   * on a fork: a remote named "upstream" (the repo it was forked from).
 --     Uses upstream/HEAD if set, else upstream/<current branch>, main, master.
--- Fork-only commits stay put; upstream's commits are merged on top of them.
+-- Fork-only commits stay put; upstream's commits are merged on top of them,
+-- and the result is pushed back to the fork's origin (see M.pull).
 local function sources()
   local list = {}
   local on_branch, branch = git({ "symbolic-ref", "--quiet", "--short", "HEAD" })
@@ -245,9 +256,33 @@ function M.compare(src)
   return info
 end
 
+-- Pushes a fork's merge of upstream back to the fork's own remote branch, in
+-- the background so startup isn't held up.
+local function push_fork()
+  local _, branch = git({ "symbolic-ref", "--quiet", "--short", "HEAD" })
+  local _, remote = git({ "config", "branch." .. branch .. ".remote" })
+  local _, merge = git({ "config", "branch." .. branch .. ".merge" })
+  local target = remote .. "/" .. merge:gsub("^refs/heads/", "")
+  git_async({ "push", "--quiet", remote, "HEAD:" .. merge }, 30000, function(ok, err)
+    if ok then
+      notify("Pushed to " .. target .. "; your fork on GitHub is in sync.")
+    else
+      notify("Couldn't push to " .. target .. ", run git push yourself:\n" .. err, vim.log.levels.WARN)
+    end
+  end)
+end
+
 -- Fast-forwards (or merges, when local commits exist) the source into HEAD.
+-- For a fork's upstream, the result is then pushed to the fork's origin, but
+-- only if HEAD matched origin beforehand: unpushed local commits are left
+-- for you to push, and a push that wouldn't fast-forward isn't attempted.
 function M.pull(info)
   local ref = info.upstream
+  local in_sync_with_origin = false
+  if info.src.fork then
+    local has_up, counts = git({ "rev-list", "--left-right", "--count", "HEAD...@{u}" })
+    in_sync_with_origin = has_up and counts:match("^0%s+0$") ~= nil
+  end
   local args = info.ahead == 0 and { "merge", "--ff-only", ref } or { "merge", "--no-edit", ref }
   local _, before = git({ "rev-parse", "HEAD" })
   local ok, _, err = git(args, 30000)
@@ -271,7 +306,13 @@ function M.pull(info)
     msg = msg .. "\nRestart nvim to apply changes to " .. table.concat(restart, ", ") .. "."
   end
   if info.src.fork then
-    msg = msg .. "\nRun git push to update your fork."
+    if in_sync_with_origin then
+      msg = msg .. "\nPushing to your fork's origin..."
+      push_fork()
+    else
+      msg = msg .. "\nNot pushed: before the merge your branch didn't match its origin branch"
+        .. " (unpushed commits, or origin had new ones). Push it yourself when ready."
+    end
   end
   notify(msg)
   return true
@@ -389,7 +430,7 @@ local function handle(info)
     choices = { { key = "o", label = "ok", value = "ok" } }
   else
     table.insert(body, "")
-    table.insert(body, fork and "Merge these changes into your fork now?" or "Pull these changes now?")
+    table.insert(body, fork and "Merge these into your fork and push it to origin?" or "Pull these changes now?")
     choices = { { key = "y", label = "pull", value = "pull" } }
   end
   if disabled then
