@@ -1,3 +1,7 @@
+-- Check the config repo against origin and offer to pull before lazy.nvim
+-- reads the plugin specs (see lua/config/sync.lua; :nvim sync / :nvim autosync).
+require("config.sync").setup()
+
 -- lazy.nvim bootstrap + plugin setup. Loaded first; require() caches it, so
 -- re-sourcing this file (:so) won't call lazy.setup() a second time.
 require("config.lazy")
