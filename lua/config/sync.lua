@@ -336,7 +336,18 @@ local function prompt(title, body, choices)
     text[i] = " " .. l
     width = math.max(width, vim.fn.strdisplaywidth(text[i]) + 1)
   end
-  width = math.min(width, vim.o.columns - 4)
+  -- Centered placement for the current screen size (recomputed on resize).
+  local function layout()
+    local w = math.max(1, math.min(width, vim.o.columns - 4))
+    local h = math.max(1, math.min(#text, vim.o.lines - 4))
+    return {
+      relative = "editor",
+      width = w,
+      height = h,
+      row = math.max(0, math.floor((vim.o.lines - h) / 2) - 1),
+      col = math.max(0, math.floor((vim.o.columns - w) / 2)),
+    }
+  end
 
   local ok, buf, win = pcall(function()
     local b = vim.api.nvim_create_buf(false, true)
@@ -348,19 +359,13 @@ local function prompt(title, body, choices)
         vim.api.nvim_buf_set_extmark(b, ns, i - 1, s - 1, { end_col = e - 1, hl_group = "Special" })
       end
     end
-    local height = math.min(#text, vim.o.lines - 4)
-    local w = vim.api.nvim_open_win(b, false, {
-      relative = "editor",
-      width = width,
-      height = height,
-      row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
-      col = math.floor((vim.o.columns - width) / 2),
+    local w = vim.api.nvim_open_win(b, false, vim.tbl_extend("force", layout(), {
       style = "minimal",
       border = "rounded",
       title = " " .. title .. " ",
       title_pos = "center",
       zindex = 250,
-    })
+    }))
     vim.wo[w].wrap = true
     vim.cmd.redraw()
     return b, w
@@ -373,14 +378,40 @@ local function prompt(title, body, choices)
     return (choices[n] or choices[#choices]).value
   end
 
+  -- Wait for a key without blocking the event loop, so screen resets and
+  -- resizes still get painted. During startup the terminal can clear the
+  -- screen after the first draw (e.g. once it finishes answering nvim's
+  -- startup queries), which left a blank screen while getchar() sat waiting,
+  -- so keep fully repainting for the first couple of seconds.
+  local size = vim.o.columns .. "x" .. vim.o.lines
+  local started = vim.uv.now()
+  local last_full = started
   local result
   while result == nil do
-    local got, ch = pcall(vim.fn.getcharstr)
-    if not got or ch == "\27" or ch == "q" or ch == "\3" then
+    local has_key, why = vim.wait(100, function() return vim.fn.getchar(1) ~= 0 end, 10)
+    if has_key then
+      local got, ch = pcall(vim.fn.getcharstr)
+      if not got or ch == "\27" or ch == "q" or ch == "\3" then
+        result = choices[#choices].value
+      else
+        for _, c in ipairs(choices) do
+          if ch:lower() == c.key then result = c.value end
+        end
+      end
+    elseif why == -2 then -- <C-c>
       result = choices[#choices].value
     else
-      for _, c in ipairs(choices) do
-        if ch:lower() == c.key then result = c.value end
+      local now_size = vim.o.columns .. "x" .. vim.o.lines
+      local now = vim.uv.now()
+      if now_size ~= size then
+        size = now_size
+        pcall(vim.api.nvim_win_set_config, win, layout())
+        vim.cmd("redraw!")
+      elseif now - started < 2000 and now - last_full >= 250 then
+        last_full = now
+        vim.cmd("redraw!")
+      else
+        vim.cmd.redraw()
       end
     end
   end
