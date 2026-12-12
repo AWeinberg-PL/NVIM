@@ -1,4 +1,4 @@
-# Aidan's NeoVim Setup!
+# Aidan's NeoVim Setup
 
 A personal Neovim config managed with [lazy.nvim](https://github.com/folke/lazy.nvim). Leader is
 `<Space>`, local leader is `+`.
@@ -13,6 +13,38 @@ nvim
 lazy.nvim bootstraps itself and installs every plugin on first launch. Mason then installs the
 language servers and the `tree-sitter` CLI, and ripgrep is downloaded if it isn't already on
 `PATH`.
+
+`lazy-lock.json` is not tracked, so each machine keeps its own plugin versions (`:Lazy update`
+on one machine doesn't change the others).
+
+## Keeping machines in sync
+
+On startup, before lazy.nvim loads, the config fetches its `origin` branch (at most every 5
+minutes, giving up after 3 seconds) and, if it's behind, a popup lists the new commits and offers
+to pull them. Pulled plugin specs take effect in that same launch.
+
+- **Conflicts are never pulled.** If local commits would conflict with origin's, or you have
+  uncommitted changes to files the pull would change, the popup says so and tells you to run
+  `git pull` yourself.
+- **`[d] don't ask again`** turns the startup prompt off on that machine (stored in
+  `stdpath("state")`, not in the repo).
+- **`:nvim sync`** checks right away, even with the prompt off. **`:nvim autosync`** turns the
+  startup prompt back on. (`:Nvim` also works; lowercase is rewritten to it.)
+- Changes to `init.lua` or the sync code itself need a restart to take effect.
+
+### Forks
+
+A fork (e.g. one with work-only tweaks) can follow this repo too. Add it as a remote named
+`upstream`:
+
+```bash
+git remote add upstream git@github.com:Aidan3445/NVIM.git
+```
+
+After checking the fork's own `origin`, the sync checks `upstream/main` and offers to merge its
+commits on top of the fork's changes, blocking if they'd conflict. A successful merge is pushed
+to the fork's `origin` in the background, so GitHub doesn't show the fork as behind. It only
+pushes if the branch matched `origin` before the merge; otherwise it tells you to push yourself.
 
 ## Dependencies
 
@@ -81,9 +113,8 @@ Installed automatically:
 
 ## Feature highlights
 
-- **Config auto-sync** — on startup, checks this repo against `origin` (and a fork's `upstream`
-  remote) and offers to pull if behind, refusing when the pull wouldn't merge cleanly.
-  `:Nvim sync` checks now; `:Nvim autosync` re-enables the startup prompt.
+- **Config auto-sync** — offers to pull new commits on startup, and keeps forks in step with
+  this repo; see [Keeping machines in sync](#keeping-machines-in-sync).
 - **Self-installing tools** — language servers, the tree-sitter CLI and ripgrep install
   themselves on a fresh machine.
 - **LSP** — TypeScript, ESLint, Tailwind, Lua, Python (Pyright, picks up a project `.venv`),
@@ -104,11 +135,13 @@ Installed automatically:
 | Keys | Action |
 | --- | --- |
 | `<leader>f` | Toggle neo-tree |
+| `<leader>pv` | Open netrw (`:Ex`) |
 | `\` | Reveal current file in neo-tree |
 | `<leader>pf` / `<C-p>` | Find files / git files |
 | `<leader>ps` / `<leader>gl` | Grep for a string / live grep |
 | `<leader>a` / `<C-e>` | Harpoon: add file / open menu |
 | `<C-h>` `<C-t>` `<C-n>` `<C-s>` | Harpoon: jump to file 1–4 |
+| `<C-S-p>` / `<C-S-n>` | Harpoon: previous / next file |
 | `gd` / `<leader>GD` | Go to definition / in a vertical split |
 | `<leader>gr` `<leader>gi` `<leader>gt` | References / implementations / type definition |
 | `K` / `<leader>k` | Hover / signature help |
@@ -123,4 +156,5 @@ Installed automatically:
 | `J` / `K` (visual) | Move selection down / up |
 | `<C-l>` `<C-k>` (insert) | Copilot: accept line / word |
 | `<C-n>` `<C-p>` `<C-j>` (insert) | Copilot: next / previous / dismiss |
+| `<C-m>` (insert) | Copilot: request a suggestion |
 ---
