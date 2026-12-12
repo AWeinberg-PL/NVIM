@@ -157,4 +157,4 @@ Installed automatically:
 | `<C-l>` `<C-k>` (insert) | Copilot: accept line / word |
 | `<C-n>` `<C-p>` `<C-j>` (insert) | Copilot: next / previous / dismiss |
 | `<C-m>` (insert) | Copilot: request a suggestion |
----
+
