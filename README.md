@@ -1,4 +1,4 @@
-# Aidan's NeoVim Setup
+# Aidan's NeoVim Setup!
 
 A personal Neovim config managed with [lazy.nvim](https://github.com/folke/lazy.nvim). Leader is
 `<Space>`, local leader is `+`.
