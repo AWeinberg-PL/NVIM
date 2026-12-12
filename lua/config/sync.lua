@@ -17,7 +17,7 @@ local M = {}
 
 -- Fetch at most this often on startup; in between, compare against the
 -- remote-tracking branch from the last fetch (no network, no delay).
-local FETCH_INTERVAL = 5 * 60 -- seconds
+local FETCH_INTERVAL = 5 * 60      -- seconds
 local STARTUP_FETCH_TIMEOUT = 3000 -- ms
 local MANUAL_FETCH_TIMEOUT = 15000 -- ms
 local MAX_COMMITS_SHOWN = 10
@@ -311,7 +311,7 @@ function M.pull(info)
       push_fork()
     else
       msg = msg .. "\nNot pushed: before the merge your branch didn't match its origin branch"
-        .. " (unpushed commits, or origin had new ones). Push it yourself when ready."
+          .. " (unpushed commits, or origin had new ones). Push it yourself when ready."
     end
   end
   notify(msg)
@@ -404,9 +404,7 @@ local function handle(info)
   local disabled = read_state().disabled
   local fork = info.src.fork
   local head = ("This config is %s behind %s"):format(plural(info.behind, "commit"), info.upstream)
-  if fork then
-    head = head .. " (the repo this fork comes from)"
-  elseif info.ahead > 0 then
+  if info.ahead > 0 then
     head = head .. (" (and %s ahead)"):format(plural(info.ahead, "commit"))
   end
 
@@ -500,7 +498,7 @@ function M.sync()
     for _, info in ipairs(current) do
       local extra = (not info.src.fork and info.ahead > 0)
           and (" (%s ahead, not pushed)"):format(plural(info.ahead, "commit"))
-        or ""
+          or ""
       table.insert(names, info.upstream .. extra)
     end
     notify(("Config is up to date with %s.%s"):format(table.concat(names, " and "), off))
