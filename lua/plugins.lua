@@ -70,6 +70,11 @@ return {
   {
     "OXY2DEV/markview.nvim",
     lazy = false,
+    commit = "120f9a1811e61859e3c68d7b0eae474068b41b95",
+    config = function()
+      -- table alignment fixes (column widths + horizontal scroll)
+      require("config.markview_tables")
+    end,
   },
   {
     "hat0uma/csvview.nvim",

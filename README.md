@@ -111,6 +111,7 @@ Installed automatically:
 | [hat0uma/csvview.nvim](https://github.com/hat0uma/csvview.nvim) | Column-aligned CSV view |
 | [joelbeedle/pseudo-syntax](https://github.com/joelbeedle/pseudo-syntax) | Pseudocode syntax highlighting |
 
+
 ## Feature highlights
 
 - **Config auto-sync** — offers to pull new commits on startup, and keeps forks in step with
@@ -126,7 +127,8 @@ Installed automatically:
 - **Git diffs** — `<leader>gv` / `<leader>gh` open a vertical / horizontal fugitive diff of the
   current file.
 - **Inline images** — images render in Markdown, Neorg and Typst buffers, and image files open
-  as images.
+  as images. In Markdown only `![alt](path-or-url)` images render, not HTML `<img>` tags.
+  Needs ImageMagick (see Requirements); without it images fail silently.
 - **CSV view** — `:CsvViewToggle` aligns columns, with `<Tab>` / `<Enter>` field navigation.
 - **Spell check** on by default (`en_us`), with a custom word list in `spell/`.
 
