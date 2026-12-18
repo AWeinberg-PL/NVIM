@@ -117,8 +117,8 @@ end
 
 -- Git panel commit/push through pen (~/Documents/penny/workflow): in pcln-web,
 -- gc runs `pen commit` (ticket prefix + rush change files), gp `pen push`
--- (rebase onto master only when needed), gg both. Outside pcln-web (or without
--- pen on PATH) the keys keep neo-tree's plain git commands.
+-- (rebase onto master only when needed), gg both. Outside pcln-web the keys
+-- keep neo-tree's plain git commands; in pcln-web without pen they do nothing.
 --
 -- pen runs in a small terminal box in the bottom-right corner, sized to pen's
 -- penny-farthing spinner (7 rows, the step's label on the hub row) plus the
@@ -134,11 +134,31 @@ local nt_inputs = require("neo-tree.ui.inputs")
 local SPINNER_ROWS = 7 -- pen's lib/spinner-frames.sh
 local pen_job -- the running or last failed run: { buf, win, title, big, done }
 
-local function pen_root(state)
-  if vim.fn.executable("pen") ~= 1 then return nil end
+-- pen's executable. nvim's PATH may lack ~/.local/bin (pen is often a shell
+-- alias), so its install paths are tried too.
+local function pen_bin()
+  local found = vim.fn.exepath("pen")
+  if found ~= "" then return found end
+  for _, f in ipairs({ "~/.local/bin/pen", "~/Documents/penny/workflow/bin/pen" }) do
+    f = vim.fn.expand(f)
+    if vim.fn.executable(f) == 1 then return f end
+  end
+end
+
+-- pcln-web's root (a rush.json at the top) and pen, for the panel's repo.
+-- nil: not pcln-web, use plain git. false: pcln-web without pen, so do
+-- nothing rather than skip pen's ticket prefix and change files.
+local function pen_target(state)
   local res = vim.system({ "git", "-C", state.path, "rev-parse", "--show-toplevel" }, { text = true }):wait()
   local root = res.code == 0 and vim.trim(res.stdout) or nil
-  if root and vim.uv.fs_stat(root .. "/rush.json") then return root end
+  if not (root and vim.uv.fs_stat(root .. "/rush.json")) then return nil end
+  local bin = pen_bin()
+  if not bin then
+    vim.notify("pen not found (PATH, ~/.local/bin, ~/Documents/penny/workflow/bin); nothing run",
+      vim.log.levels.ERROR)
+    return false
+  end
+  return root, bin
 end
 
 local function pen_place(p, big)
@@ -245,23 +265,25 @@ vim.api.nvim_create_user_command("PenShow", function()
 end, { desc = "Show the running (or failed) pen commit/push at full size" })
 
 local function pen_commit(state, and_push)
-  local root = pen_root(state)
-  if not root then return nt_cmds.git_commit(state, and_push) end
+  local root, bin = pen_target(state)
+  if root == nil then return nt_cmds.git_commit(state, and_push) end
+  if not root then return end
   nt_inputs.input(and_push and "pen commit + push, message: " or "pen commit, message: ", "", function(msg)
     if not msg or vim.trim(msg) == "" then return end
     if and_push then
-      pen_run(root, "pen commit && pen push", { "sh", "-c", 'pen commit "$1" && pen push', "sh", msg })
+      pen_run(root, "pen commit && pen push", { "sh", "-c", '"$1" commit "$2" && "$1" push', "sh", bin, msg })
     else
-      pen_run(root, "pen commit", { "pen", "commit", msg })
+      pen_run(root, "pen commit", { bin, "commit", msg })
     end
   end)
 end
 
 local function pen_push(state)
-  local root = pen_root(state)
-  if not root then return nt_cmds.git_push(state) end
+  local root, bin = pen_target(state)
+  if root == nil then return nt_cmds.git_push(state) end
+  if not root then return end
   nt_inputs.confirm("Run pen push?", function(yes)
-    if yes then pen_run(root, "pen push", { "pen", "push" }) end
+    if yes then pen_run(root, "pen push", { bin, "push" }) end
   end)
 end
 
