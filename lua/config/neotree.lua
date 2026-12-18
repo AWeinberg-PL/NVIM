@@ -117,13 +117,22 @@ end
 
 -- Git panel commit/push through pen (~/Documents/penny/workflow): in pcln-web,
 -- gc runs `pen commit` (ticket prefix + rush change files), gp `pen push`
--- (rebase onto master only when needed), gg both. They run in a floating
--- terminal, since pen push can take a while and may ask questions; q closes it
--- once pen is done. Outside pcln-web (or without pen on PATH) the keys keep
--- neo-tree's plain git commands.
+-- (rebase onto master only when needed), gg both. Outside pcln-web (or without
+-- pen on PATH) the keys keep neo-tree's plain git commands.
+--
+-- pen runs in a small terminal box in the bottom-right corner, sized to pen's
+-- penny-farthing spinner (7 rows, the step's label on the hub row) plus the
+-- line above it, and it leaves your cursor where it was. When pen asks a
+-- question ([y/N]) the box grows and takes focus so you can answer. When pen
+-- finishes, a success closes the box and its last line becomes a
+-- notification. A failure grows the box to show the whole output, and q
+-- closes it. :PenShow opens the running (or failed) box at full size.
 local nt_cmds = require("neo-tree.sources.common.commands")
 local nt_events = require("neo-tree.events")
 local nt_inputs = require("neo-tree.ui.inputs")
+
+local SPINNER_ROWS = 7 -- pen's lib/spinner-frames.sh
+local pen_job -- the running or last failed run: { buf, win, title, big, done }
 
 local function pen_root(state)
   if vim.fn.executable("pen") ~= 1 then return nil end
@@ -132,42 +141,108 @@ local function pen_root(state)
   if root and vim.uv.fs_stat(root .. "/rush.json") then return root end
 end
 
-local function pen_run(root, title, cmd)
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].bufhidden = "wipe"
-  local width = math.floor(vim.o.columns * 0.8)
-  local height = math.floor(vim.o.lines * 0.7)
-  local win = vim.api.nvim_open_win(buf, true, {
+local function pen_place(p, big)
+  local cols, lines = vim.o.columns, vim.o.lines
+  local width = big and math.floor(cols * 0.8) or math.min(cols - 4, 80)
+  local height = big and math.floor(lines * 0.7) or SPINNER_ROWS + 1
+  local cfg = {
     relative = "editor",
     width = width,
     height = height,
-    row = math.floor((vim.o.lines - height) / 2) - 1,
-    col = math.floor((vim.o.columns - width) / 2),
+    -- small: above the statusline and cmdline (the border takes 2 more)
+    row = big and math.floor((lines - height) / 2) - 1 or lines - height - 2 - vim.o.cmdheight - 1,
+    col = big and math.floor((cols - width) / 2) or cols - width - 2,
     style = "minimal",
     border = "rounded",
-    title = " " .. title .. " ",
+    title = " " .. p.title .. " ",
     title_pos = "center",
-  })
-  vim.fn.jobstart(cmd, {
-    cwd = root,
-    term = true,
-    on_exit = function(_, code)
-      vim.schedule(function()
-        nt_events.fire_event(nt_events.GIT_EVENT)
-        if not vim.api.nvim_buf_is_valid(buf) then return end
-        vim.keymap.set("n", "q", function()
-          if vim.api.nvim_win_is_valid(win) then vim.api.nvim_win_close(win, true) end
-        end, { buffer = buf, nowait = true, desc = "close pen output" })
-        vim.api.nvim_win_set_config(win, {
-          title = (" %s %s · q to close "):format(title, code == 0 and "✓" or ("✗ (" .. code .. ")")),
-          title_pos = "center",
-        })
-        vim.cmd.stopinsert()
-      end)
-    end,
-  })
-  vim.cmd.startinsert()
+  }
+  if p.win and vim.api.nvim_win_is_valid(p.win) then
+    vim.api.nvim_win_set_config(p.win, cfg)
+  else
+    p.win = vim.api.nvim_open_win(p.buf, false, cfg)
+  end
+  p.big = big
 end
+
+local function pen_close(p)
+  if p.win and vim.api.nvim_win_is_valid(p.win) then vim.api.nvim_win_close(p.win, true) end
+  if pen_job == p then pen_job = nil end
+end
+
+-- Grow the box and put the cursor in it: to answer pen, or to read its output.
+local function pen_focus(p, insert)
+  if not vim.api.nvim_buf_is_valid(p.buf) then return end
+  pen_place(p, true)
+  vim.api.nvim_set_current_win(p.win)
+  if insert then vim.cmd.startinsert() else vim.cmd.stopinsert() end
+end
+
+local function pen_last_line(buf)
+  local text = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  for i = #text, 1, -1 do
+    local l = vim.trim(text[i])
+    if l ~= "" and not l:match("^%[Process exited") then return l end
+  end
+end
+
+local function pen_run(root, title, cmd)
+  if pen_job and not pen_job.done then
+    vim.notify("pen is still running; :PenShow to see it", vim.log.levels.WARN)
+    return
+  end
+  if pen_job then pen_close(pen_job) end
+  local p = { buf = vim.api.nvim_create_buf(false, true), title = title }
+  pen_job = p
+  vim.bo[p.buf].bufhidden = "wipe"
+  pen_place(p, false)
+  vim.api.nvim_buf_call(p.buf, function()
+    vim.fn.jobstart(cmd, {
+      cwd = root,
+      term = true,
+      on_stdout = function(_, data)
+        local chunk = table.concat(data, "\n")
+        vim.schedule(function()
+          if not vim.api.nvim_buf_is_valid(p.buf) then return end
+          if chunk:find("[y/N]", 1, true) and not p.big then
+            pen_focus(p, true)
+          elseif vim.api.nvim_win_is_valid(p.win) and vim.api.nvim_get_current_win() ~= p.win then
+            -- keep the unfocused box on pen's newest rows
+            vim.api.nvim_win_set_cursor(p.win, { vim.api.nvim_buf_line_count(p.buf), 0 })
+          end
+        end)
+      end,
+      on_exit = function(_, code)
+        vim.schedule(function()
+          p.done = true
+          nt_events.fire_event(nt_events.GIT_EVENT)
+          if not vim.api.nvim_buf_is_valid(p.buf) then return end
+          local last = pen_last_line(p.buf)
+          if code == 0 and not p.big then
+            pen_close(p)
+            vim.notify(title .. (last and (": " .. last) or ": done"), vim.log.levels.INFO)
+            return
+          end
+          vim.keymap.set("n", "q", function() pen_close(p) end,
+            { buffer = p.buf, nowait = true, desc = "close pen output" })
+          p.title = ("%s %s · q to close"):format(title, code == 0 and "✓" or ("✗ (" .. code .. ")"))
+          if code ~= 0 then
+            pen_focus(p, false)
+            vim.notify(title .. " failed" .. (last and (": " .. last) or ""), vim.log.levels.ERROR)
+          else
+            pen_place(p, p.big)
+            vim.cmd.stopinsert()
+          end
+        end)
+      end,
+    })
+  end)
+end
+
+vim.api.nvim_create_user_command("PenShow", function()
+  if not pen_job then return vim.notify("no pen run to show", vim.log.levels.INFO) end
+  pen_focus(pen_job, not pen_job.done)
+end, { desc = "Show the running (or failed) pen commit/push at full size" })
 
 local function pen_commit(state, and_push)
   local root = pen_root(state)
