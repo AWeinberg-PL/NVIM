@@ -115,6 +115,81 @@ local function gd_preview(state)
   })
 end
 
+-- Git panel commit/push through pen (~/Documents/penny/workflow): in pcln-web,
+-- gc runs `pen commit` (ticket prefix + rush change files), gp `pen push`
+-- (rebase onto master only when needed), gg both. They run in a floating
+-- terminal, since pen push can take a while and may ask questions; q closes it
+-- once pen is done. Outside pcln-web (or without pen on PATH) the keys keep
+-- neo-tree's plain git commands.
+local nt_cmds = require("neo-tree.sources.common.commands")
+local nt_events = require("neo-tree.events")
+local nt_inputs = require("neo-tree.ui.inputs")
+
+local function pen_root(state)
+  if vim.fn.executable("pen") ~= 1 then return nil end
+  local res = vim.system({ "git", "-C", state.path, "rev-parse", "--show-toplevel" }, { text = true }):wait()
+  local root = res.code == 0 and vim.trim(res.stdout) or nil
+  if root and vim.uv.fs_stat(root .. "/rush.json") then return root end
+end
+
+local function pen_run(root, title, cmd)
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  local width = math.floor(vim.o.columns * 0.8)
+  local height = math.floor(vim.o.lines * 0.7)
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = "editor",
+    width = width,
+    height = height,
+    row = math.floor((vim.o.lines - height) / 2) - 1,
+    col = math.floor((vim.o.columns - width) / 2),
+    style = "minimal",
+    border = "rounded",
+    title = " " .. title .. " ",
+    title_pos = "center",
+  })
+  vim.fn.jobstart(cmd, {
+    cwd = root,
+    term = true,
+    on_exit = function(_, code)
+      vim.schedule(function()
+        nt_events.fire_event(nt_events.GIT_EVENT)
+        if not vim.api.nvim_buf_is_valid(buf) then return end
+        vim.keymap.set("n", "q", function()
+          if vim.api.nvim_win_is_valid(win) then vim.api.nvim_win_close(win, true) end
+        end, { buffer = buf, nowait = true, desc = "close pen output" })
+        vim.api.nvim_win_set_config(win, {
+          title = (" %s %s · q to close "):format(title, code == 0 and "✓" or ("✗ (" .. code .. ")")),
+          title_pos = "center",
+        })
+        vim.cmd.stopinsert()
+      end)
+    end,
+  })
+  vim.cmd.startinsert()
+end
+
+local function pen_commit(state, and_push)
+  local root = pen_root(state)
+  if not root then return nt_cmds.git_commit(state, and_push) end
+  nt_inputs.input(and_push and "pen commit + push, message: " or "pen commit, message: ", "", function(msg)
+    if not msg or vim.trim(msg) == "" then return end
+    if and_push then
+      pen_run(root, "pen commit && pen push", { "sh", "-c", 'pen commit "$1" && pen push', "sh", msg })
+    else
+      pen_run(root, "pen commit", { "pen", "commit", msg })
+    end
+  end)
+end
+
+local function pen_push(state)
+  local root = pen_root(state)
+  if not root then return nt_cmds.git_push(state) end
+  nt_inputs.confirm("Run pen push?", function(yes)
+    if yes then pen_run(root, "pen push", { "pen", "push" }) end
+  end)
+end
+
 require("neo-tree").setup({
   close_if_last_window = false, -- Close Neo-tree if it is the last window left in the tab
   popup_border_style = "rounded",
@@ -373,6 +448,9 @@ require("neo-tree").setup({
   git_status = {
     commands = {
       preview_diff = gd_preview,
+      git_commit = function(state) pen_commit(state, false) end,
+      git_commit_and_push = function(state) pen_commit(state, true) end,
+      git_push = pen_push,
     },
     window = {
       position = "float",
