@@ -116,7 +116,8 @@ local function gd_preview(state)
 end
 
 -- Git panel commit/push through pen (~/Documents/penny/workflow): in pcln-web,
--- gc runs `pen commit` (ticket prefix + rush change files), gp `pen push`
+-- gc runs `pen commit` (ticket prefix + rush change files; after the message
+-- it asks for the bump, 1-4, Enter for patch), gp `pen push`
 -- (rebase onto master only when needed), gg both. Outside pcln-web the keys
 -- keep neo-tree's plain git commands; in pcln-web without pen they do nothing.
 --
@@ -297,6 +298,48 @@ local function pen_confirm(message, callback)
   nt_inputs.show_input(input)
 end
 
+-- The rush change bump, picked by number like the y/n prompt: 1 patch,
+-- 2 minor, 3 major, 4 none; Enter alone is patch. Anything else asks again;
+-- Esc cancels (callback(nil)).
+local PEN_BUMPS = { "patch", "minor", "major", "none" }
+local PEN_BUMP_PROMPT = " 1 patch  2 minor  3 major  4 none: "
+
+local function pen_bump(callback)
+  local function pick(value)
+    value = vim.trim(value or "")
+    if value == "" then return "patch" end
+    return PEN_BUMPS[tonumber(value)] or (vim.tbl_contains(PEN_BUMPS, value) and value) or nil
+  end
+  local function ask()
+    if not require("neo-tree").config.use_popups_for_input then
+      return vim.ui.input({ prompt = "rush change bump," .. PEN_BUMP_PROMPT }, function(v)
+        if v == nil then return callback(nil) end
+        local b = pick(v)
+        if b then callback(b) else vim.schedule(ask) end
+      end)
+    end
+    local submitted = false
+    local input = require("nui.input")(
+      require("neo-tree.ui.popups").popup_options("rush change bump (Enter: patch)", 10, pen_prompt_where()), {
+        prompt = PEN_BUMP_PROMPT,
+        on_close = function() if not submitted then callback(nil) end end,
+        on_submit = function(value)
+          submitted = true
+          local b = pick(value)
+          if b then
+            callback(b)
+          else
+            vim.notify("bump: 1-4 (patch, minor, major, none), not " .. value, vim.log.levels.WARN)
+            vim.schedule(ask)
+          end
+        end,
+      })
+    input.prompt_type = "confirm"
+    nt_inputs.show_input(input)
+  end
+  ask()
+end
+
 local function pen_commit(state, and_push)
   local root, bin = pen_target(state)
   if root == nil then return nt_cmds.git_commit(state, and_push) end
@@ -304,11 +347,19 @@ local function pen_commit(state, and_push)
   local prompt = and_push and "pen commit + push, message: " or "pen commit, message: "
   nt_inputs.input(prompt, "", function(msg)
     if not msg or vim.trim(msg) == "" then return end
-    if and_push then
-      pen_run(root, "pen commit && pen push", { "sh", "-c", '"$1" commit "$2" && "$1" push', "sh", bin, msg })
-    else
-      pen_run(root, "pen commit", { bin, "commit", msg })
-    end
+    -- after the message popup has closed
+    vim.schedule(function()
+      pen_bump(function(bump)
+        if not bump then return end
+        local flag = "--bump=" .. bump
+        if and_push then
+          pen_run(root, "pen commit (" .. bump .. ") && pen push",
+            { "sh", "-c", '"$1" commit "$2" "$3" && "$1" push', "sh", bin, flag, msg })
+        else
+          pen_run(root, "pen commit (" .. bump .. ")", { bin, "commit", flag, msg })
+        end
+      end)
+    end)
   end, pen_prompt_where())
 end
 
