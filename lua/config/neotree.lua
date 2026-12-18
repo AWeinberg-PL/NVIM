@@ -271,18 +271,37 @@ vim.api.nvim_create_user_command("PenShow", function()
   pen_focus(pen_job, not pen_job.done)
 end, { desc = "Show the running (or failed) pen commit/push at full size" })
 
+-- Popup options for pen's prompts: bottom-left, where pen's box will open.
+-- nui places the text, not the border, at position, so step in by the
+-- border's width.
+local function pen_prompt_where()
+  return {
+    relative = "editor",
+    position = { row = pen_bottom_row(1) + 1, col = 1 },
+    size = math.min(vim.o.columns - 4, 80),
+  }
+end
+
+-- neo-tree's y/n confirm, but placed like pen's other prompts (its confirm
+-- takes no position). Falls back to it when neo-tree isn't using popups.
+local function pen_confirm(message, callback)
+  if not require("neo-tree").config.use_popups_for_input then
+    return nt_inputs.confirm(message, callback)
+  end
+  local input = require("nui.input")(require("neo-tree.ui.popups").popup_options(message, 10, pen_prompt_where()), {
+    prompt = " y/n: ",
+    on_close = function() callback(false) end,
+    on_submit = function(value) callback(value == "y" or value == "Y") end,
+  })
+  input.prompt_type = "confirm"
+  nt_inputs.show_input(input)
+end
+
 local function pen_commit(state, and_push)
   local root, bin = pen_target(state)
   if root == nil then return nt_cmds.git_commit(state, and_push) end
   if not root then return end
   local prompt = and_push and "pen commit + push, message: " or "pen commit, message: "
-  -- bottom-left, where pen's box will open. nui places the text, not the
-  -- border, at position, so step in by the border's width.
-  local where = {
-    relative = "editor",
-    position = { row = pen_bottom_row(1) + 1, col = 1 },
-    size = math.min(vim.o.columns - 4, 80),
-  }
   nt_inputs.input(prompt, "", function(msg)
     if not msg or vim.trim(msg) == "" then return end
     if and_push then
@@ -290,14 +309,14 @@ local function pen_commit(state, and_push)
     else
       pen_run(root, "pen commit", { bin, "commit", msg })
     end
-  end, where)
+  end, pen_prompt_where())
 end
 
 local function pen_push(state)
   local root, bin = pen_target(state)
   if root == nil then return nt_cmds.git_push(state) end
   if not root then return end
-  nt_inputs.confirm("Run pen push?", function(yes)
+  pen_confirm("Run pen push?", function(yes)
     if yes then pen_run(root, "pen push", { bin, "push" }) end
   end)
 end
