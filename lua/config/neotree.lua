@@ -120,7 +120,7 @@ end
 -- (rebase onto master only when needed), gg both. Outside pcln-web the keys
 -- keep neo-tree's plain git commands; in pcln-web without pen they do nothing.
 --
--- pen runs in a small terminal box in the bottom-right corner, sized to pen's
+-- pen runs in a small terminal box in the bottom-left corner, sized to pen's
 -- penny-farthing spinner (7 rows, the step's label on the hub row) plus the
 -- line above it, and it leaves your cursor where it was. When pen asks a
 -- question ([y/N]) the box grows and takes focus so you can answer. When pen
@@ -161,6 +161,13 @@ local function pen_target(state)
   return root, bin
 end
 
+-- The editor row a float of HEIGHT text rows (plus its 2 border rows) starts
+-- on to sit just above the statusline and cmdline.
+local function pen_bottom_row(height)
+  local status = vim.o.laststatus > 0 and 1 or 0
+  return vim.o.lines - vim.o.cmdheight - status - height - 2
+end
+
 local function pen_place(p, big)
   local cols, lines = vim.o.columns, vim.o.lines
   local width = big and math.floor(cols * 0.8) or math.min(cols - 4, 80)
@@ -169,9 +176,9 @@ local function pen_place(p, big)
     relative = "editor",
     width = width,
     height = height,
-    -- small: above the statusline and cmdline (the border takes 2 more)
-    row = big and math.floor((lines - height) / 2) - 1 or lines - height - 2 - vim.o.cmdheight - 1,
-    col = big and math.floor((cols - width) / 2) or cols - width - 2,
+    -- small: bottom-left, above the statusline and cmdline
+    row = big and math.floor((lines - height) / 2) - 1 or pen_bottom_row(height),
+    col = big and math.floor((cols - width) / 2) or 0,
     style = "minimal",
     border = "rounded",
     title = " " .. p.title .. " ",
@@ -268,14 +275,22 @@ local function pen_commit(state, and_push)
   local root, bin = pen_target(state)
   if root == nil then return nt_cmds.git_commit(state, and_push) end
   if not root then return end
-  nt_inputs.input(and_push and "pen commit + push, message: " or "pen commit, message: ", "", function(msg)
+  local prompt = and_push and "pen commit + push, message: " or "pen commit, message: "
+  -- bottom-left, where pen's box will open. nui places the text, not the
+  -- border, at position, so step in by the border's width.
+  local where = {
+    relative = "editor",
+    position = { row = pen_bottom_row(1) + 1, col = 1 },
+    size = math.min(vim.o.columns - 4, 80),
+  }
+  nt_inputs.input(prompt, "", function(msg)
     if not msg or vim.trim(msg) == "" then return end
     if and_push then
       pen_run(root, "pen commit && pen push", { "sh", "-c", '"$1" commit "$2" && "$1" push', "sh", bin, msg })
     else
       pen_run(root, "pen commit", { bin, "commit", msg })
     end
-  end)
+  end, where)
 end
 
 local function pen_push(state)
