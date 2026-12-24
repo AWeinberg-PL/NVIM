@@ -47,6 +47,7 @@ vim.lsp.config('tailwindcss', {
 vim.lsp.enable('ts_ls')
 vim.lsp.enable('lua_ls')
 vim.lsp.enable('eslint')
+require('config.tailwind').setup() -- preferences: lua/config/tailwind.lua
 vim.lsp.enable('tailwindcss')
 
 -- Pyright .venv support
