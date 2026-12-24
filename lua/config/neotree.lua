@@ -118,8 +118,11 @@ end
 -- Git panel commit/push through pen (~/Documents/penny/workflow): in pcln-web,
 -- gc runs `pen commit` (ticket prefix + rush change files; after the message
 -- it asks for the bump, 1-4, Enter for patch), gp `pen push`
--- (rebase onto master only when needed), gg both. Outside pcln-web the keys
--- keep neo-tree's plain git commands; in pcln-web without pen they do nothing.
+-- (rebase onto master only when needed), gg both, gC `pen change` (the
+-- missing rush change files for a commit already made: asks for the bump,
+-- then folds them into the last commit, or a new one if that's pushed).
+-- Outside pcln-web gc/gp/gg keep neo-tree's plain git commands and gC does
+-- nothing; in pcln-web without pen they all do nothing.
 --
 -- pen runs in a small terminal box in the bottom-left corner, sized to pen's
 -- penny-farthing spinner (7 rows, the step's label on the hub row) plus the
@@ -361,6 +364,17 @@ local function pen_commit(state, and_push)
       end)
     end)
   end, pen_prompt_where())
+end
+
+local function pen_change(state)
+  local root, bin = pen_target(state)
+  if root == nil then
+    return vim.notify("gC is pen change, for pcln-web only", vim.log.levels.INFO)
+  end
+  if not root then return end
+  pen_bump(function(bump)
+    if bump then pen_run(root, "pen change (" .. bump .. ")", { bin, "change", "--bump=" .. bump }) end
+  end)
 end
 
 local function pen_push(state)
@@ -633,6 +647,7 @@ require("neo-tree").setup({
       git_commit = function(state) pen_commit(state, false) end,
       git_commit_and_push = function(state) pen_commit(state, true) end,
       git_push = pen_push,
+      pen_change = pen_change,
     },
     window = {
       position = "float",
@@ -645,6 +660,7 @@ require("neo-tree").setup({
         ["gc"] = "git_commit",
         ["gp"] = "git_push",
         ["gg"] = "git_commit_and_push",
+        ["gC"] = "pen_change",
         ["o"]  = { "show_help", nowait = false, config = { title = "Order by", prefix_key = "o" } },
         ["oc"] = { "order_by_created", nowait = false },
         ["od"] = { "order_by_diagnostics", nowait = false },
