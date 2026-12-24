@@ -25,25 +25,6 @@ vim.lsp.config('harper_ls', {
   filetypes = { 'markdown', 'text', 'gitcommit' },
 })
 
--- Class strings passed to these functions count as Tailwind classes (hover,
--- completion, conflict warnings), e.g. the slots and variants inside Horizon's
--- tv({ ... }) in *.variants.ts. classRegex adds the strings in top-level
--- objects named ...Variants or ...Slots (`export const fooAsVariants = {`,
--- up to the `}` that closes it at the start of a line), which variants files
--- build before handing them to tv().
-vim.lsp.config('tailwindcss', {
-  settings = {
-    tailwindCSS = {
-      classFunctions = { 'tv', 'cn', 'cx', 'clsx', 'twMerge' },
-      experimental = {
-        classRegex = {
-          { [[(?:Variants|Slots)\b[^=\n]*=\s*\{([\s\S]*?)\n\}]], [==[["'`]([^"'`]*)["'`]]==] },
-        },
-      },
-    },
-  },
-})
-
 vim.lsp.enable('ts_ls')
 vim.lsp.enable('lua_ls')
 vim.lsp.enable('eslint')
